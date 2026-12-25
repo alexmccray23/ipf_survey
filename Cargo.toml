@@ -1,6 +1,6 @@
 [package]
 name = "ipf_survey"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -12,13 +12,11 @@ categories = ["science", "mathematics", "algorithms"]
 
 [features]
 default = []
-# Parallel IPF inner loop via the ipf crate's rayon support.
-rayon = ["ipf/rayon"]
 # Per-iteration residual history and NaN/Inf scanning in the IPF solver.
 diagnostics = ["ipf/diagnostics"]
 
 [dependencies]
-ipf = "0.2"
+ipf = { version = "0.3", path = "../ipf" }
 
 [dev-dependencies]
 proptest = "1.10"

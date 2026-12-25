@@ -18,7 +18,6 @@ normalization, and diagnostics.
 - Normalization to N, to a chosen total, or to mean one
 - Diagnostics: effective sample size (ESS), design effect (DEFF), and
   weight-distribution summary (min/max/mean/median/CV)
-- Optional Rayon parallelism via the `ipf` crate
 
 ## Scope
 
@@ -35,7 +34,7 @@ hand.
 
 ```toml
 [dependencies]
-ipf_survey = "0.2"
+ipf_survey = "0.3"
 ```
 
 ## Quick start
@@ -145,9 +144,10 @@ depends on the marginals matching.
   live in L1/L2 cache for realistic survey dimensions.
 - Memory is dominated by the coded records: `n_records * n_variables * 8`
   bytes. One million records by five variables is about 40 MB.
-- Enable this crate's `rayon` feature to turn on the `ipf` crate's parallel
-  inner loop; the `diagnostics` feature likewise enables per-iteration
-  residual history (recorded when `RakingConfig::diagnostics` is set).
+- Each `rake` call is single-threaded and only borrows its inputs. To weight
+  many replicates or passes, run the calls in parallel from your own code.
+- The `diagnostics` feature enables per-iteration residual history (recorded
+  when `RakingConfig::diagnostics` is set).
 
 ## License
 

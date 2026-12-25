@@ -39,7 +39,7 @@ pub fn rake(
     let mut fitted = seed.clone();
 
     // 3. Build solver and 1-D constraints
-    let constraints = build_constraints(targets.entries())?;
+    let constraints = build_constraints(targets.entries(), targets.tolerance())?;
     let solver =
         IpfSolver::<f64>::with_config(config.convergence.clone()).diagnostics(config.diagnostics);
 
@@ -164,6 +164,37 @@ mod tests {
             (sum - 6.0).abs() < 1e-6,
             "weights sum = {sum}, expected 6.0"
         );
+    }
+
+    #[test]
+    fn default_validation_implies_convergence() {
+        // The largest mismatch `validate` lets through must still be within
+        // reach of the solver's default tolerance.
+        let (survey, _) = design_example();
+        for scale in [1.0, 1e8] {
+            let gap = 6.0 * scale * 0.9e-10;
+            let targets = PopulationTargets::new()
+                .add("age_group", vec![2.0 * scale; 3])
+                .add("gender", vec![3.0 * scale, 3.0f64.mul_add(scale, gap)])
+                .validate(&survey)
+                .unwrap();
+            let result = rake_simple(&survey, &targets).unwrap();
+            assert!(result.convergence.converged, "scale {scale}: {:?}", result.convergence);
+        }
+    }
+
+    #[test]
+    fn explicit_loose_tolerance_reaches_solver() {
+        // A caller who opts in to mismatched totals still gets weights and an
+        // honest `converged: false`, not a constraint error from `ipf`.
+        let (survey, _) = design_example();
+        let targets = PopulationTargets::new()
+            .add("age_group", vec![2.0, 2.0, 2.0])
+            .add("gender", vec![3.0, 3.01])
+            .validate_with_tolerance(&survey, 0.005)
+            .unwrap();
+        let result = rake_simple(&survey, &targets).unwrap();
+        assert!(!result.convergence.converged);
     }
 
     #[test]

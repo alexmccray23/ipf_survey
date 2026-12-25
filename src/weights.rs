@@ -13,17 +13,19 @@ use crate::targets::TargetEntry;
 
 /// Build `ValidatedConstraints` from resolved target entries.
 ///
-/// The entries have already been validated for grand-total consistency by
-/// `PopulationTargets::validate`, so we use an infinite tolerance to skip
-/// the redundant check in `ConstraintSet::build`.
+/// `tolerance` is the grand-total tolerance, relative to the total. Pass the
+/// one the targets were validated with ([`ValidatedTargets::tolerance`]).
+///
+/// [`ValidatedTargets::tolerance`]: crate::targets::ValidatedTargets::tolerance
 pub fn build_constraints(
     entries: &[TargetEntry],
+    tolerance: f64,
 ) -> Result<ValidatedConstraints<f64>, RakingError> {
     let mut cs = ConstraintSet::new();
     for entry in entries {
         cs = cs.add_1d(entry.variable_index, entry.targets.clone())?;
     }
-    Ok(cs.build_with_tolerance(f64::INFINITY)?)
+    Ok(cs.build_with_tolerance(tolerance)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -184,8 +186,12 @@ pub fn trim_rerake(
             });
         }
 
-        // Re-rake the free cells against the reduced targets.
-        let reduced_constraints = build_constraints(&reduced_entries)?;
+        // Re-rake the free cells against the reduced targets. No grand-total
+        // check here: the originals were already validated, and subtracting
+        // frozen mass leaves rounding error on the *original* scale, which a
+        // tolerance relative to the (possibly tiny) reduced total would
+        // reject. The solver's own convergence check below still applies.
+        let reduced_constraints = build_constraints(&reduced_entries, f64::INFINITY)?;
         let report = solver.fit(fitted, &reduced_constraints)?;
         if !report.converged {
             return Err(RakingError::TrimNotConverged { cycles: cycle + 1 });
@@ -319,9 +325,9 @@ mod tests {
             },
         ];
 
-        let constraints = build_constraints(&entries).unwrap();
+        let constraints = build_constraints(&entries, 1e-10).unwrap();
         let solver = IpfSolver::new();
-        solver.fit(&mut fitted, &constraints).unwrap();
+        assert!(solver.fit(&mut fitted, &constraints).unwrap().converged);
 
         // With wide bounds, no trimming needed
         let report = trim_rerake(&seed, &mut fitted, (0.1, 100.0), &solver, &entries, 50, 1e-6)
@@ -350,9 +356,9 @@ mod tests {
             },
         ];
 
-        let constraints = build_constraints(&entries).unwrap();
+        let constraints = build_constraints(&entries, 1e-10).unwrap();
         let solver = IpfSolver::new();
-        solver.fit(&mut fitted, &constraints).unwrap();
+        assert!(solver.fit(&mut fitted, &constraints).unwrap().converged);
 
         let report = trim_rerake(&seed, &mut fitted, (0.5, 2.0), &solver, &entries, 50, 1e-6)
             .unwrap();
@@ -386,9 +392,9 @@ mod tests {
             targets: vec![4.0, 2.0, 4.0],
         }];
 
-        let constraints = build_constraints(&entries).unwrap();
+        let constraints = build_constraints(&entries, 1e-10).unwrap();
         let solver = IpfSolver::new();
-        solver.fit(&mut fitted, &constraints).unwrap();
+        assert!(solver.fit(&mut fitted, &constraints).unwrap().converged);
 
         let result = trim_rerake(&seed, &mut fitted, (0.5, 2.0), &solver, &entries, 50, 1e-6);
         assert!(matches!(

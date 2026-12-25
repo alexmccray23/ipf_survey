@@ -45,9 +45,13 @@ impl PopulationTargets {
     }
 
     /// Validate against a survey with the default grand-total tolerance
-    /// (1e-6, relative — see [`validate_with_tolerance`](Self::validate_with_tolerance)).
+    /// (1e-10, relative — see [`validate_with_tolerance`](Self::validate_with_tolerance)).
+    ///
+    /// This matches the solver's default convergence tolerance, so a mismatch
+    /// that would prevent convergence is rejected here. Rescale rounded
+    /// targets to a common total before adding them.
     pub fn validate(self, survey: &CodedSurvey) -> Result<ValidatedTargets, RakingError> {
-        self.validate_with_tolerance(survey, 1e-6)
+        self.validate_with_tolerance(survey, 1e-10)
     }
 
     /// Validate against a survey with a custom grand-total tolerance.
@@ -56,8 +60,12 @@ impl PopulationTargets {
     /// (clamped to at least 1), matching the `ipf` crate's convention:
     /// grand totals are consistent when `|G - total_i| <= tolerance * max(G, 1)`.
     /// This keeps the default meaningful whether targets sum to 30 or to
-    /// hundreds of millions — population-scale margins that were rounded to
-    /// whole people still validate, while genuinely mismatched totals fail.
+    /// hundreds of millions.
+    ///
+    /// Accepting a mismatch does not reconcile it. A tolerance looser than
+    /// the solver's convergence tolerance can produce fits that never report
+    /// convergence, or trimming that fails with
+    /// [`RakingError::TrimNotConverged`].
     pub fn validate_with_tolerance(
         self,
         survey: &CodedSurvey,
@@ -139,6 +147,7 @@ impl PopulationTargets {
         Ok(ValidatedTargets {
             entries: resolved,
             grand_total,
+            tolerance,
         })
     }
 }
@@ -154,6 +163,7 @@ impl Default for PopulationTargets {
 pub struct ValidatedTargets {
     entries: Vec<TargetEntry>,
     grand_total: f64,
+    tolerance: f64,
 }
 
 impl ValidatedTargets {
@@ -161,6 +171,13 @@ impl ValidatedTargets {
     #[must_use]
     pub const fn grand_total(&self) -> f64 {
         self.grand_total
+    }
+
+    /// Returns the relative grand-total tolerance the targets were validated
+    /// with.
+    #[must_use]
+    pub const fn tolerance(&self) -> f64 {
+        self.tolerance
     }
 
     /// Returns the resolved target entries.
@@ -296,15 +313,34 @@ mod tests {
     }
 
     #[test]
-    fn population_scale_rounding_tolerated() {
+    fn population_scale_rounding_needs_explicit_tolerance() {
         // Census-style margins rounded to whole people: totals differ by 1
-        // out of 300 million. Relative tolerance (1e-6 * G = 300) accepts it.
+        // out of 300 million. The solver could never converge on these at its
+        // default tolerance, so the default rejects them; callers rescale or
+        // opt in to a looser check (1e-6 * G = 300).
+        let survey = test_survey();
+        let targets = || {
+            PopulationTargets::new()
+                .add("age", vec![100_000_000.0, 100_000_000.0, 100_000_001.0])
+                .add("gender", vec![150_000_000.0, 150_000_000.0])
+        };
+        assert!(matches!(
+            targets().validate(&survey),
+            Err(RakingError::InconsistentTotals { .. })
+        ));
+        let loose = targets().validate_with_tolerance(&survey, 1e-6).unwrap();
+        assert_eq!(loose.tolerance(), 1e-6);
+    }
+
+    #[test]
+    fn population_scale_float_dust_tolerated() {
+        // Same total, sums differing only by rounding error.
         let survey = test_survey();
         let result = PopulationTargets::new()
-            .add("age", vec![100_000_000.0, 100_000_000.0, 100_000_001.0])
-            .add("gender", vec![150_000_000.0, 150_000_000.0])
+            .add("age", vec![1.1e8, 1.1e8, 1.1e8])
+            .add("gender", vec![1.65e8, 1.65e8 + 1e-6])
             .validate(&survey);
-        assert!(result.is_ok(), "rounded population totals should validate");
+        assert!(result.is_ok());
     }
 
     #[test]
